@@ -30,7 +30,15 @@ COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
 
 WORKDIR /var/www/html
 
-# Ensure storage & bootstrap/cache permissions
-RUN chown -R www-data:www-data /var/www/html
+# Copy project files and install PHP dependencies
+COPY . /var/www/html
+RUN composer install --no-dev --optimize-autoloader --no-interaction --no-scripts --ignore-platform-req=php \
+    && chown -R www-data:www-data /var/www/html/storage /var/www/html/bootstrap/cache
 
+# Entrypoint to auto-install vendor if host bind-mount overrides /var/www/html
+COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
+RUN sed -i 's/\r$//' /usr/local/bin/docker-entrypoint.sh \
+    && chmod +x /usr/local/bin/docker-entrypoint.sh
+
+ENTRYPOINT ["docker-entrypoint.sh"]
 CMD ["php-fpm"]
