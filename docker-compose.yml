@@ -1,0 +1,45 @@
+services:
+  presensi_app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: presensi_app
+    working_dir: /var/www/html
+    volumes:
+      - .:/var/www/html
+    networks:
+      - proxy-network
+    restart: unless-stopped
+
+  presensi_nginx:
+    image: nginx:latest
+    container_name: presensi_nginx
+    volumes:
+      - .:/var/www/html
+      - ./nginx/default.conf:/etc/nginx/conf.d/default.conf
+    expose:
+      - "80" # HANYA expose, bukan ports
+    depends_on:
+      - presensi_app
+    networks:
+      - proxy-network
+    restart: unless-stopped
+
+  presensi_queue:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: presensi_queue
+    restart: always
+    working_dir: /var/www/html
+    volumes:
+      - .:/var/www/html
+    depends_on:
+      - presensi_app
+    networks:
+      - proxy-network
+    command: php artisan queue:work --verbose --tries=3 --timeout=300
+
+networks:
+  proxy-network:
+    external: true

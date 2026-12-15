@@ -1,0 +1,219 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Http\Requests\ManualAttendanceRequest;
+use App\Http\Requests\StoreEventRequest;
+use App\Http\Requests\UpdateEventRequest;
+use App\Models\Event;
+use App\Models\EventAttendance;
+use App\Models\Person;
+use Illuminate\Http\Request;
+
+class EventController extends Controller
+{
+    /**
+     * Display a listing of events.
+     *
+     * @param  \Illuminate\Http\Request  $request
+     * @return \Illuminate\View\View
+     */
+    public function index(Request $request)
+    {
+        $search = trim((string) $request->query('search', ''));
+        $status = $request->query('status', '');
+        $target = $request->query('target_peserta', '');
+
+        $query = Event::withCount('attendances');
+
+        if ($search !== '') {
+            $query->where(function ($q) use ($search) {
+                $q->where('nama_event', 'like', "%{$search}%")
+                    ->orWhere('lokasi', 'like', "%{$search}%");
+            });
+        }
+
+        if (in_array($status, ['draft', 'ongoing', 'closed'], true)) {
+            $query->where('status', $status);
+        }
+
+        if (in_array($target, ['TKO', 'TKNO', 'EXTERNAL', 'ALL'], true)) {
+            $query->where('target_peserta', $target);
+        }
+
+        $events = $query->orderByDesc('tanggal')->orderByDesc('waktu_mulai')->paginate(12)->withQueryString();
+
+        return view('events.index', compact('events', 'search', 'status', 'target'));
+    }
+
+    /**
+     * Show the form for creating a new event.
+     *
+     * @return \Illuminate\View\View
+     */
+    public function create()
+    {
+        return view('events.create');
+    }
+
+    /**
+     * Store a newly created event in storage.
+     *
+     * @param  \App\Http\Requests\StoreEventRequest  $request
+     * @return \Illuminate\Http\RedirectResponse
+     */
+    public function store(StoreEventRequest $request)
+    {
+        $event = Event::create($request->validated());
+
+        return redirect()
+            ->route('events.show', $event)
+            ->with('success', 'Event berhasil dibuat.');
+    }
+
+    /**
+     * Display the specified event with Hadir & Tidak Hadir tabs.
+     *
+     * @param  \Illuminate\Http\Request  $request
+     * @param  \App\Models\Event  $event
+     * @return \Illuminate\View\View
+     */
+    public function show(Request $request, Event $event)
+    {
+        $filterTipe = $request->query('tipe_karyawan', '');
+        $activeTab = $request->query('tab', 'hadir');
+
+        // Populasi wajib hadir: Person aktif sesuai target_peserta
+        $targetQuery = Person::where('is_active', true);
+        if ($event->target_peserta !== 'ALL') {
+            $targetQuery->where('tipe_karyawan', $event->target_peserta);
+        }
+
+        $totalTarget = (clone $targetQuery)->count();
+
+        $attendedPersonIds = EventAttendance::where('event_id', $event->id)
+            ->pluck('person_id');
+
+        // Daftar Hadir
+        $attendancesQuery = EventAttendance::with('person')
+            ->where('event_id', $event->id);
+
+        if ($event->target_peserta === 'ALL' && in_array($filterTipe, ['TKO', 'TKNO', 'EXTERNAL'], true)) {
+            $attendancesQuery->whereHas('person', function ($q) use ($filterTipe) {
+                $q->where('tipe_karyawan', $filterTipe);
+            });
+        }
+
+        $attendances = $attendancesQuery->orderByDesc('tapped_at')->get();
+
+        // Daftar Tidak Hadir
+        $absentQuery = (clone $targetQuery)->whereNotIn('id', $attendedPersonIds);
+        if ($event->target_peserta === 'ALL' && in_array($filterTipe, ['TKO', 'TKNO', 'EXTERNAL'], true)) {
+            $absentQuery->where('tipe_karyawan', $filterTipe);
+        }
+
+        $absentPersons = $absentQuery->orderBy('nama')->get();
+
+        $totalHadir = $attendedPersonIds->count();
+        $totalTidakHadir = (clone $targetQuery)->whereNotIn('id', $attendedPersonIds)->count();
+        $persenHadir = $totalTarget > 0 ? round(($totalHadir / $totalTarget) * 100, 1) : 0;
+        $persenTidakHadir = $totalTarget > 0 ? round(($totalTidakHadir / $totalTarget) * 100, 1) : 0;
+
+        return view('events.show', compact(
+            'event',
+            'attendances',
+            'absentPersons',
+            'totalTarget',
+            'totalHadir',
+            'totalTidakHadir',
+            'persenHadir',
+            'persenTidakHadir',
+            'filterTipe',
+            'activeTab'
+        ));
+    }
+
+    /**
+     * Show the form for editing the specified event.
+     *
+     * @param  \App\Models\Event  $event
+     * @return \Illuminate\View\View
+     */
+    public function edit(Event $event)
+    {
+        return view('events.edit', compact('event'));
+    }
+
+    /**
+     * Update the specified event in storage.
+     *
+     * @param  \App\Http\Requests\UpdateEventRequest  $request
+     * @param  \App\Models\Event  $event
+     * @return \Illuminate\Http\RedirectResponse
+     */
+    public function update(UpdateEventRequest $request, Event $event)
+    {
+        $event->update($request->validated());
+
+        return redirect()
+            ->route('events.show', $event)
+            ->with('success', 'Data event berhasil diperbarui.');
+    }
+
+    /**
+     * Remove the specified event from storage.
+     *
+     * @param  \App\Models\Event  $event
+     * @return \Illuminate\Http\RedirectResponse
+     */
+    public function destroy(Event $event)
+    {
+        $event->delete();
+
+        return redirect()
+            ->route('events.index')
+            ->with('success', 'Event berhasil dihapus.');
+    }
+
+    /**
+     * Record manual attendance fallback for an absent person.
+     *
+     * @param  \App\Http\Requests\ManualAttendanceRequest  $request
+     * @param  \App\Models\Event  $event
+     * @return \Illuminate\Http\RedirectResponse
+     */
+    public function manualAttendance(ManualAttendanceRequest $request, Event $event)
+    {
+        $data = $request->validated();
+        $person = Person::findOrFail($data['person_id']);
+
+        if ($event->target_peserta !== 'ALL' && $person->tipe_karyawan !== $event->target_peserta) {
+            return redirect()
+                ->route('events.show', ['event' => $event->id, 'tab' => 'tidak-hadir'])
+                ->with('error', "Event ini khusus personel {$event->target_peserta}.");
+        }
+
+        $exists = EventAttendance::where('event_id', $event->id)
+            ->where('person_id', $person->id)
+            ->exists();
+
+        if ($exists) {
+            return redirect()
+                ->route('events.show', ['event' => $event->id, 'tab' => 'tidak-hadir'])
+                ->with('error', "{$person->nama} sudah tercatat hadir pada event ini.");
+        }
+
+        EventAttendance::create([
+            'event_id' => $event->id,
+            'person_id' => $person->id,
+            'person_card_id' => null,
+            'card_uid_snapshot' => 'MANUAL',
+            'tapped_at' => now(),
+            'keterangan' => $data['keterangan'],
+        ]);
+
+        return redirect()
+            ->route('events.show', ['event' => $event->id, 'tab' => 'tidak-hadir'])
+            ->with('success', "Kehadiran manual untuk {$person->nama} berhasil dicatat.");
+    }
+}
