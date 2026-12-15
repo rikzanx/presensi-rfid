@@ -192,7 +192,7 @@
 
   <script>
     (function () {
-      const tapUrl = @json(route('live-tap.tap', $event));
+      const tapUrl = @json(route('live-tap.tap', $event, false));
       const csrfToken = document.querySelector('meta[name="csrf-token"]').getAttribute('content');
       const isOngoing = @json($event->status === 'ongoing');
 
