@@ -25,12 +25,13 @@ RUN docker-php-ext-configure gd --with-freetype --with-jpeg \
         zip \
         xml
 
-# Install Composer
-COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
+# Install Composer 2.8 (kompatibel dengan Laravel 8 tanpa blokir advisory EOL)
+COPY --from=composer:2.8 /usr/bin/composer /usr/bin/composer
 
 WORKDIR /var/www/html
 
-# Copy project files and install PHP dependencies
+# Izinkan git di /var/www/html & salin proyek
+RUN git config --global --add safe.directory /var/www/html
 COPY . /var/www/html
 RUN composer install --no-dev --optimize-autoloader --no-interaction --no-scripts --ignore-platform-req=php \
     && chown -R www-data:www-data /var/www/html/storage /var/www/html/bootstrap/cache

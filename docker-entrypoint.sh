@@ -3,6 +3,7 @@ set -e
 
 if [ ! -f /var/www/html/vendor/autoload.php ]; then
     echo "Installing Composer dependencies..."
+    git config --global --add safe.directory /var/www/html 2>/dev/null || true
     composer install --no-dev --optimize-autoloader --no-interaction --ignore-platform-req=php
 fi
 
