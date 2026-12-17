@@ -38,6 +38,9 @@
           <i class="bi bi-upc-scan me-1"></i> Buka Live Tap Kiosk
         </a>
       @endif
+      <a href="{{ route('events.export-excel', ['event' => $event->id, 'tipe_karyawan' => $filterTipe]) }}" class="btn btn-outline-success">
+        <i class="bi bi-file-earmark-excel me-1"></i> Export Excel
+      </a>
       <a href="{{ route('events.edit', $event) }}" class="btn btn-outline-primary">
         <i class="bi bi-pencil me-1"></i> Edit Event
       </a>

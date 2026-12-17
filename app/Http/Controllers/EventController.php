@@ -8,7 +8,13 @@ use App\Http\Requests\UpdateEventRequest;
 use App\Models\Event;
 use App\Models\EventAttendance;
 use App\Models\Person;
+use Carbon\Carbon;
 use Illuminate\Http\Request;
+use Illuminate\Support\Str;
+use PhpOffice\PhpSpreadsheet\Cell\DataType;
+use PhpOffice\PhpSpreadsheet\Spreadsheet;
+use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class EventController extends Controller
 {
@@ -80,10 +86,133 @@ class EventController extends Controller
      */
     public function show(Request $request, Event $event)
     {
-        $filterTipe = $request->query('tipe_karyawan', '');
+        $filterTipe = (string) $request->query('tipe_karyawan', '');
         $activeTab = $request->query('tab', 'hadir');
 
-        // Populasi wajib hadir: Person aktif sesuai target_peserta
+        $recap = $this->buildRecapData($event, $filterTipe);
+
+        return view('events.show', array_merge($recap, [
+            'event' => $event,
+            'filterTipe' => $filterTipe,
+            'activeTab' => $activeTab,
+        ]));
+    }
+
+    /**
+     * Export event attendance recap (Ringkasan, Hadir, Tidak Hadir) to Excel (.xlsx).
+     *
+     * @param  \Illuminate\Http\Request  $request
+     * @param  \App\Models\Event  $event
+     * @return \Symfony\Component\HttpFoundation\StreamedResponse
+     */
+    public function exportExcel(Request $request, Event $event): StreamedResponse
+    {
+        $filterTipe = (string) $request->query('tipe_karyawan', '');
+        $recap = $this->buildRecapData($event, $filterTipe);
+
+        $spreadsheet = new Spreadsheet();
+
+        // Sheet 1: Ringkasan
+        $summarySheet = $spreadsheet->getActiveSheet();
+        $summarySheet->setTitle('Ringkasan');
+
+        $waktu = Carbon::parse($event->waktu_mulai)->format('H:i')
+            . ($event->waktu_selesai ? ' - ' . Carbon::parse($event->waktu_selesai)->format('H:i') : '');
+
+        $summaryRows = [
+            ['REKAPITULASI KEHADIRAN EVENT', ''],
+            ['Nama Event', $event->nama_event],
+            ['Tanggal', $event->tanggal->format('d/m/Y')],
+            ['Waktu', $waktu],
+            ['Lokasi', $event->lokasi ?: '-'],
+            ['Target Peserta', $event->target_peserta],
+            ['Filter Tipe', ($event->target_peserta === 'ALL' && $filterTipe !== '') ? $filterTipe : 'Semua'],
+            ['Status Event', strtoupper($event->status)],
+            ['', ''],
+            ['Total Target Peserta', $recap['totalTarget']],
+            ['Total Hadir', "{$recap['totalHadir']} ({$recap['persenHadir']}%)"],
+            ['Total Tidak Hadir', "{$recap['totalTidakHadir']} ({$recap['persenTidakHadir']}%)"],
+            ['Waktu Export', now()->format('d/m/Y H:i:s')],
+        ];
+
+        foreach ($summaryRows as $idx => $row) {
+            $r = $idx + 1;
+            $summarySheet->setCellValue("A{$r}", $row[0]);
+            $summarySheet->setCellValue("B{$r}", $row[1]);
+        }
+        $summarySheet->getStyle('A1')->getFont()->setBold(true)->setSize(13);
+        $summarySheet->getStyle('A2:A13')->getFont()->setBold(true);
+        $summarySheet->getColumnDimension('A')->setAutoSize(true);
+        $summarySheet->getColumnDimension('B')->setAutoSize(true);
+
+        // Sheet 2: Hadir
+        $hadirSheet = $spreadsheet->createSheet();
+        $hadirSheet->setTitle('Hadir');
+        $hadirHeaders = ['No', 'Waktu Tap', 'Nomor ID', 'Nama Personel', 'Tipe Karyawan', 'UID Kartu', 'Keterangan'];
+        foreach ($hadirHeaders as $colIdx => $header) {
+            $col = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($colIdx + 1);
+            $hadirSheet->setCellValue("{$col}1", $header);
+            $hadirSheet->getStyle("{$col}1")->getFont()->setBold(true);
+        }
+
+        foreach ($recap['attendances'] as $idx => $att) {
+            $r = $idx + 2;
+            $hadirSheet->setCellValue("A{$r}", $idx + 1);
+            $hadirSheet->setCellValue("B{$r}", $att->tapped_at->format('d/m/Y H:i:s'));
+            $hadirSheet->setCellValueExplicit("C{$r}", (string) $att->person->nomor_id, DataType::TYPE_STRING);
+            $hadirSheet->setCellValue("D{$r}", $att->person->nama);
+            $hadirSheet->setCellValue("E{$r}", $att->person->tipe_karyawan);
+            $hadirSheet->setCellValueExplicit("F{$r}", (string) $att->card_uid_snapshot, DataType::TYPE_STRING);
+            $hadirSheet->setCellValue("G{$r}", $att->keterangan ?: '-');
+        }
+        foreach (range('A', 'G') as $col) {
+            $hadirSheet->getColumnDimension($col)->setAutoSize(true);
+        }
+
+        // Sheet 3: Tidak Hadir
+        $tidakHadirSheet = $spreadsheet->createSheet();
+        $tidakHadirSheet->setTitle('Tidak Hadir');
+        $absentHeaders = ['No', 'Nomor ID', 'Nama Personel', 'Tipe Karyawan', 'Status'];
+        foreach ($absentHeaders as $colIdx => $header) {
+            $col = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($colIdx + 1);
+            $tidakHadirSheet->setCellValue("{$col}1", $header);
+            $tidakHadirSheet->getStyle("{$col}1")->getFont()->setBold(true);
+        }
+
+        foreach ($recap['absentPersons'] as $idx => $person) {
+            $r = $idx + 2;
+            $tidakHadirSheet->setCellValue("A{$r}", $idx + 1);
+            $tidakHadirSheet->setCellValueExplicit("B{$r}", (string) $person->nomor_id, DataType::TYPE_STRING);
+            $tidakHadirSheet->setCellValue("C{$r}", $person->nama);
+            $tidakHadirSheet->setCellValue("D{$r}", $person->tipe_karyawan);
+            $tidakHadirSheet->setCellValue("E{$r}", 'Tidak Hadir');
+        }
+        foreach (range('A', 'E') as $col) {
+            $tidakHadirSheet->getColumnDimension($col)->setAutoSize(true);
+        }
+
+        $spreadsheet->setActiveSheetIndex(0);
+
+        $slug = Str::slug($event->nama_event) ?: 'event';
+        $filename = "rekap_presensi_{$slug}_{$event->tanggal->format('Y-m-d')}.xlsx";
+        $writer = new Xlsx($spreadsheet);
+
+        return response()->streamDownload(function () use ($writer) {
+            $writer->save('php://output');
+        }, $filename, [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        ]);
+    }
+
+    /**
+     * Build attendance recap datasets and summary statistics for an event.
+     *
+     * @param  \App\Models\Event  $event
+     * @param  string  $filterTipe
+     * @return array<string, mixed>
+     */
+    private function buildRecapData(Event $event, string $filterTipe): array
+    {
         $targetQuery = Person::where('is_active', true);
         if ($event->target_peserta !== 'ALL') {
             $targetQuery->where('tipe_karyawan', $event->target_peserta);
@@ -94,7 +223,6 @@ class EventController extends Controller
         $attendedPersonIds = EventAttendance::where('event_id', $event->id)
             ->pluck('person_id');
 
-        // Daftar Hadir
         $attendancesQuery = EventAttendance::with('person')
             ->where('event_id', $event->id);
 
@@ -106,7 +234,6 @@ class EventController extends Controller
 
         $attendances = $attendancesQuery->orderByDesc('tapped_at')->get();
 
-        // Daftar Tidak Hadir
         $absentQuery = (clone $targetQuery)->whereNotIn('id', $attendedPersonIds);
         if ($event->target_peserta === 'ALL' && in_array($filterTipe, ['TKO', 'TKNO', 'EXTERNAL'], true)) {
             $absentQuery->where('tipe_karyawan', $filterTipe);
@@ -119,18 +246,15 @@ class EventController extends Controller
         $persenHadir = $totalTarget > 0 ? round(($totalHadir / $totalTarget) * 100, 1) : 0;
         $persenTidakHadir = $totalTarget > 0 ? round(($totalTidakHadir / $totalTarget) * 100, 1) : 0;
 
-        return view('events.show', compact(
-            'event',
+        return compact(
             'attendances',
             'absentPersons',
             'totalTarget',
             'totalHadir',
             'totalTidakHadir',
             'persenHadir',
-            'persenTidakHadir',
-            'filterTipe',
-            'activeTab'
-        ));
+            'persenTidakHadir'
+        );
     }
 
     /**

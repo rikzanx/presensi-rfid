@@ -38,6 +38,7 @@ Route::middleware('auth')->group(function () {
 
     // Event & Attendance Recap
     Route::resource('events', EventController::class);
+    Route::get('/events/{event}/export-excel', [EventController::class, 'exportExcel'])->name('events.export-excel');
     Route::post('/events/{event}/manual-attendance', [EventController::class, 'manualAttendance'])->name('events.manual-attendance');
 
     // Live Tap Kiosk Mode (USB Keyboard Wedge)

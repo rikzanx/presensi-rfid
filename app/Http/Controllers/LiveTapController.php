@@ -40,6 +40,7 @@ class LiveTapController extends Controller
      */
     public function tap(Request $request, Event $event)
     {
+        
         $validated = $request->validate([
             'card_uid' => ['required', 'string', 'max:64'],
             'input_format' => ['nullable', 'string'],
@@ -65,7 +66,11 @@ class LiveTapController extends Controller
         }
 
         $card = PersonCard::with('person')->where('card_uid', $normalizedUid)->first();
-
+        return response()->json([
+            'status' => 'error',
+            'message' => "Error unknown.",
+            'card_uid' => $normalizedUid,
+        ], 404);
         if (! $card) {
             return response()->json([
                 'status' => 'error',
