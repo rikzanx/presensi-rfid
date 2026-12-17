@@ -5,6 +5,8 @@ services:
       dockerfile: Dockerfile
     container_name: presensi_app
     working_dir: /var/www/html
+    environment:
+      - TZ=Asia/Jakarta
     volumes:
       - .:/var/www/html
     networks:
@@ -32,6 +34,8 @@ services:
     container_name: presensi_queue
     restart: always
     working_dir: /var/www/html
+    environment:
+      - TZ=Asia/Jakarta
     volumes:
       - .:/var/www/html
     depends_on:

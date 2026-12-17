@@ -66,11 +66,11 @@ class LiveTapController extends Controller
         }
 
         $card = PersonCard::with('person')->where('card_uid', $normalizedUid)->first();
-        return response()->json([
-            'status' => 'error',
-            'message' => "Error unknown.",
-            'card_uid' => $normalizedUid,
-        ], 404);
+        // return response()->json([
+        //     'status' => 'error',
+        //     'message' => "Error unknown.",
+        //     'card_uid' => $normalizedUid,
+        // ], 404);
         if (! $card) {
             return response()->json([
                 'status' => 'error',
