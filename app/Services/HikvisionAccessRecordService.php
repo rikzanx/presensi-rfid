@@ -191,6 +191,7 @@ class HikvisionAccessRecordService
                     'endTime' => $endTimeIso,
                     'eventType' => $singleEventType,
                     'doorIndexCodes' => array_values($doorIndexCodes),
+                    'orderType' => 0,
                     'pageNo' => $pageNo,
                     'pageSize' => $pageSize,
                 ];
