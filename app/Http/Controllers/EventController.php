@@ -87,13 +87,15 @@ class EventController extends Controller
     public function show(Request $request, Event $event)
     {
         $filterTipe = (string) $request->query('tipe_karyawan', '');
+        $search = trim((string) $request->query('search', ''));
         $activeTab = $request->query('tab', 'hadir');
 
-        $recap = $this->buildRecapData($event, $filterTipe);
+        $recap = $this->buildRecapData($event, $filterTipe, $search, true, $request);
 
         return view('events.show', array_merge($recap, [
             'event' => $event,
             'filterTipe' => $filterTipe,
+            'search' => $search,
             'activeTab' => $activeTab,
         ]));
     }
@@ -209,10 +211,18 @@ class EventController extends Controller
      *
      * @param  \App\Models\Event  $event
      * @param  string  $filterTipe
+     * @param  string  $search
+     * @param  bool  $paginate
+     * @param  \Illuminate\Http\Request|null  $request
      * @return array<string, mixed>
      */
-    private function buildRecapData(Event $event, string $filterTipe): array
-    {
+    private function buildRecapData(
+        Event $event,
+        string $filterTipe,
+        string $search = '',
+        bool $paginate = false,
+        ?Request $request = null
+    ): array {
         $targetQuery = Person::where('is_active', true);
         if ($event->target_peserta !== 'ALL') {
             $targetQuery->where('tipe_karyawan', $event->target_peserta);
@@ -232,14 +242,43 @@ class EventController extends Controller
             });
         }
 
-        $attendances = $attendancesQuery->orderByDesc('tapped_at')->get();
+        if ($search !== '') {
+            $attendancesQuery->where(function ($q) use ($search) {
+                $q->where('card_uid_snapshot', 'like', "%{$search}%")
+                    ->orWhereHas('person', function ($personQuery) use ($search) {
+                        $personQuery->where('nama', 'like', "%{$search}%")
+                            ->orWhere('nomor_id', 'like', "%{$search}%");
+                    });
+            });
+        }
 
         $absentQuery = (clone $targetQuery)->whereNotIn('id', $attendedPersonIds);
         if ($event->target_peserta === 'ALL' && in_array($filterTipe, ['TKO', 'TKNO', 'EXTERNAL'], true)) {
             $absentQuery->where('tipe_karyawan', $filterTipe);
         }
 
-        $absentPersons = $absentQuery->orderBy('nama')->get();
+        if ($search !== '') {
+            $absentQuery->where(function ($q) use ($search) {
+                $q->where('nama', 'like', "%{$search}%")
+                    ->orWhere('nomor_id', 'like', "%{$search}%");
+            });
+        }
+
+        if ($paginate) {
+            $baseQuery = $request ? $request->query() : [];
+            $attendances = $attendancesQuery
+                ->orderByDesc('tapped_at')
+                ->paginate(25, ['*'], 'hadir_page')
+                ->appends(array_merge($baseQuery, ['tab' => 'hadir']));
+
+            $absentPersons = $absentQuery
+                ->orderBy('nama')
+                ->paginate(25, ['*'], 'tidak_hadir_page')
+                ->appends(array_merge($baseQuery, ['tab' => 'tidak-hadir']));
+        } else {
+            $attendances = $attendancesQuery->orderByDesc('tapped_at')->get();
+            $absentPersons = $absentQuery->orderBy('nama')->get();
+        }
 
         $totalHadir = $attendedPersonIds->count();
         $totalTidakHadir = (clone $targetQuery)->whereNotIn('id', $attendedPersonIds)->count();

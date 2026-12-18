@@ -88,21 +88,44 @@
     </div>
   </div>
 
-  <!-- Filter Tipe Karyawan (khusus event ALL) -->
-  @if ($event->target_peserta === 'ALL')
-    <div class="d-flex justify-content-end mb-3">
-      <form method="GET" action="{{ route('events.show', $event) }}" class="d-flex align-items-center gap-2">
-        <input type="hidden" name="tab" value="{{ $activeTab }}">
-        <label for="filterTipe" class="small fw-semibold text-muted mb-0">Filter Tipe:</label>
-        <select name="tipe_karyawan" id="filterTipe" class="form-select form-select-sm w-auto" onchange="this.form.submit()">
-          <option value="">Semua (TKO, TKNO & EXTERNAL)</option>
-          <option value="TKO" {{ $filterTipe === 'TKO' ? 'selected' : '' }}>TKO saja</option>
-          <option value="TKNO" {{ $filterTipe === 'TKNO' ? 'selected' : '' }}>TKNO saja</option>
-          <option value="EXTERNAL" {{ $filterTipe === 'EXTERNAL' ? 'selected' : '' }}>EXTERNAL saja</option>
-        </select>
+  <!-- Pencarian & Filter Tipe Karyawan -->
+  <div class="card mb-3">
+    <div class="card-body py-3">
+      <form method="GET" action="{{ route('events.show', $event) }}" class="row g-2 align-items-end">
+        <input type="hidden" name="tab" id="activeTabInput" value="{{ $activeTab }}">
+        <div class="col-md-5">
+          <label for="searchInput" class="form-label small fw-semibold mb-1">Cari Nama / Nomor ID / UID Kartu</label>
+          <input
+            type="text"
+            class="form-control form-control-sm"
+            id="searchInput"
+            name="search"
+            value="{{ $search }}"
+            placeholder="Ketik nama, nomor ID, atau UID kartu..."
+          >
+        </div>
+        @if ($event->target_peserta === 'ALL')
+          <div class="col-md-3">
+            <label for="filterTipe" class="form-label small fw-semibold mb-1">Filter Tipe</label>
+            <select name="tipe_karyawan" id="filterTipe" class="form-select form-select-sm" onchange="this.form.submit()">
+              <option value="">Semua (TKO, TKNO & EXTERNAL)</option>
+              <option value="TKO" {{ $filterTipe === 'TKO' ? 'selected' : '' }}>TKO saja</option>
+              <option value="TKNO" {{ $filterTipe === 'TKNO' ? 'selected' : '' }}>TKNO saja</option>
+              <option value="EXTERNAL" {{ $filterTipe === 'EXTERNAL' ? 'selected' : '' }}>EXTERNAL saja</option>
+            </select>
+          </div>
+        @endif
+        <div class="col-md-4 d-flex gap-2">
+          <button type="submit" class="btn btn-sm btn-primary">
+            <i class="bi bi-search me-1"></i> Cari
+          </button>
+          <a href="{{ route('events.show', ['event' => $event->id, 'tab' => $activeTab]) }}" class="btn btn-sm btn-outline-secondary">
+            Reset
+          </a>
+        </div>
       </form>
     </div>
-  @endif
+  </div>
 
   <!-- Tabs Hadir & Tidak Hadir -->
   <div class="card">
@@ -117,7 +140,7 @@
             type="button"
             role="tab"
           >
-            <i class="bi bi-check-circle-fill text-success me-1"></i> Hadir ({{ $attendances->count() }})
+            <i class="bi bi-check-circle-fill text-success me-1"></i> Hadir ({{ $attendances->total() }})
           </button>
         </li>
         <li class="nav-item" role="presentation">
@@ -129,7 +152,7 @@
             type="button"
             role="tab"
           >
-            <i class="bi bi-x-circle-fill text-danger me-1"></i> Tidak Hadir ({{ $absentPersons->count() }})
+            <i class="bi bi-x-circle-fill text-danger me-1"></i> Tidak Hadir ({{ $absentPersons->total() }})
           </button>
         </li>
       </ul>
@@ -178,6 +201,11 @@
             </tbody>
           </table>
         </div>
+        @if ($attendances->hasPages())
+          <div class="card-footer bg-white">
+            {{ $attendances->links('pagination::bootstrap-4') }}
+          </div>
+        @endif
       </div>
 
       <!-- Tab Tidak Hadir -->
@@ -226,6 +254,11 @@
             </tbody>
           </table>
         </div>
+        @if ($absentPersons->hasPages())
+          <div class="card-footer bg-white">
+            {{ $absentPersons->links('pagination::bootstrap-4') }}
+          </div>
+        @endif
       </div>
     </div>
   </div>
@@ -272,6 +305,13 @@
 
 @push('scripts')
   <script>
+    document.getElementById('hadir-tab').addEventListener('shown.bs.tab', function () {
+      document.getElementById('activeTabInput').value = 'hadir';
+    });
+    document.getElementById('tidak-hadir-tab').addEventListener('shown.bs.tab', function () {
+      document.getElementById('activeTabInput').value = 'tidak-hadir';
+    });
+
     document.querySelectorAll('.btn-manual-attend').forEach(function (btn) {
       btn.addEventListener('click', function () {
         document.getElementById('manual_person_id').value = btn.dataset.personId;
