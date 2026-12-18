@@ -5,11 +5,14 @@ namespace App\Http\Controllers;
 use App\Http\Requests\ManualAttendanceRequest;
 use App\Http\Requests\StoreEventRequest;
 use App\Http\Requests\UpdateEventRequest;
+use App\Jobs\SyncEventAccessRecordsJob;
 use App\Models\Event;
 use App\Models\EventAttendance;
 use App\Models\Person;
+use App\Services\HikvisionAccessRecordService;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
 use PhpOffice\PhpSpreadsheet\Cell\DataType;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
@@ -378,5 +381,84 @@ class EventController extends Controller
         return redirect()
             ->route('events.show', ['event' => $event->id, 'tab' => 'tidak-hadir'])
             ->with('success', "Kehadiran manual untuk {$person->nama} berhasil dicatat.");
+    }
+
+    /**
+     * Fetch available doors from Hikvision HCP API for the door-picker modal.
+     *
+     * @param  \App\Services\HikvisionAccessRecordService  $service
+     * @return \Illuminate\Http\JsonResponse
+     */
+    public function doors(HikvisionAccessRecordService $service)
+    {
+        try {
+            $doors = $service->getDoors();
+
+            return response()->json([
+                'status' => 'ok',
+                'doors' => $doors,
+            ]);
+        } catch (\Throwable $e) {
+            return response()->json([
+                'status' => 'error',
+                'message' => $e->getMessage(),
+            ], 422);
+        }
+    }
+
+    /**
+     * Dispatch background job to fetch Hikvision door access records and mark matching persons as hadir.
+     *
+     * @param  \Illuminate\Http\Request  $request
+     * @param  \App\Models\Event  $event
+     * @return \Illuminate\Http\RedirectResponse
+     */
+    public function syncAccessRecords(Request $request, Event $event)
+    {
+        $validated = $request->validate([
+            'door_index_codes' => ['nullable', 'array'],
+            'door_index_codes.*' => ['string', 'max:64'],
+            'manual_door_codes' => ['nullable', 'string'],
+            'start_time' => ['required', 'date'],
+            'end_time' => ['required', 'date', 'after_or_equal:start_time'],
+            'event_types' => ['nullable', 'string', 'max:255'],
+        ]);
+
+        $doors = $validated['door_index_codes'] ?? [];
+        if (! empty($validated['manual_door_codes'])) {
+            $manual = preg_split('/[\s,;]+/', trim($validated['manual_door_codes']), -1, PREG_SPLIT_NO_EMPTY);
+            $doors = array_merge($doors, $manual ?: []);
+        }
+        $doors = array_values(array_unique(array_filter(array_map('trim', $doors))));
+
+        if (empty($doors)) {
+            return redirect()
+                ->route('events.show', $event)
+                ->with('error', 'Pilih minimal satu Door (atau isi Door Index Code secara manual).');
+        }
+
+        $startTimeIso = Carbon::parse($validated['start_time'], config('app.timezone'))->toIso8601String();
+        $endTimeIso = Carbon::parse($validated['end_time'], config('app.timezone'))->toIso8601String();
+        $eventTypes = ! empty(trim((string) ($validated['event_types'] ?? '')))
+            ? preg_replace('/\s+/', '', trim((string) $validated['event_types']))
+            : '196890,196893,198914,200516';
+
+        Cache::put("event_access_sync_{$event->id}", [
+            'state' => 'queued',
+            'message' => 'Permintaan ambil Access Record masuk antrean (queue database) untuk ' . count($doors) . ' door.',
+            'updated_at' => now()->format('d/m/Y H:i:s'),
+        ], now()->addHours(6));
+
+        SyncEventAccessRecordsJob::dispatch(
+            $event->id,
+            $doors,
+            $startTimeIso,
+            $endTimeIso,
+            $eventTypes
+        );
+
+        return redirect()
+            ->route('events.show', $event)
+            ->with('success', 'Pengambilan Access Record Hikvision telah dijadwalkan di balik layar (queue database).');
     }
 }

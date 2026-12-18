@@ -38,6 +38,9 @@
           <i class="bi bi-upc-scan me-1"></i> Buka Live Tap Kiosk
         </a>
       @endif
+      <button type="button" class="btn btn-outline-info" data-bs-toggle="modal" data-bs-target="#accessRecordModal">
+        <i class="bi bi-door-open me-1"></i> Ambil Access Record
+      </button>
       <a href="{{ route('events.export-excel', ['event' => $event->id, 'tipe_karyawan' => $filterTipe]) }}" class="btn btn-outline-success">
         <i class="bi bi-file-earmark-excel me-1"></i> Export Excel
       </a>
@@ -56,6 +59,29 @@
       </a>
     </div>
   </div>
+
+  @php
+    $accessSyncStatus = \Illuminate\Support\Facades\Cache::get("event_access_sync_{$event->id}");
+  @endphp
+
+  @if ($accessSyncStatus)
+    @php
+      $accessAlertClass = $accessSyncStatus['state'] === 'completed'
+        ? 'alert-success'
+        : ($accessSyncStatus['state'] === 'failed' ? 'alert-danger' : 'alert-info');
+    @endphp
+    <div class="alert {{ $accessAlertClass }} alert-dismissible fade show" role="alert">
+      <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+        <div>
+          <i class="bi bi-door-open me-1"></i>
+          <strong>Status Access Record ({{ strtoupper($accessSyncStatus['state']) }}):</strong>
+          {{ $accessSyncStatus['message'] }}
+        </div>
+        <span class="small opacity-75">{{ $accessSyncStatus['updated_at'] ?? '' }}</span>
+      </div>
+      <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+    </div>
+  @endif
 
   <!-- Statistik Ringkas -->
   <div class="row g-3 mb-4">
@@ -301,6 +327,83 @@
       </div>
     </div>
   </div>
+
+  <!-- Modal Ambil Access Record Hikvision -->
+  @php
+    $defaultStart = $event->tanggal->format('Y-m-d') . 'T' . \Carbon\Carbon::parse($event->waktu_mulai)->format('H:i');
+    $defaultEnd = $event->tanggal->format('Y-m-d') . 'T' . ($event->waktu_selesai ? \Carbon\Carbon::parse($event->waktu_selesai)->format('H:i') : '23:59');
+  @endphp
+  <div class="modal fade" id="accessRecordModal" tabindex="-1" aria-labelledby="accessRecordModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-lg">
+      <div class="modal-content">
+        <form method="POST" action="{{ route('events.sync-access-records', $event) }}">
+          @csrf
+          <div class="modal-header">
+            <h5 class="modal-title fw-bold" id="accessRecordModalLabel">
+              <i class="bi bi-door-open me-1 text-info"></i> Ambil Access Record (Hikvision HCP)
+            </h5>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+          </div>
+          <div class="modal-body">
+            <p class="small text-muted">
+              Pilih <strong>Door</strong> dan rentang waktu. Personel yang terekam tap di door tersebut dan sesuai target event (<strong>{{ $event->target_peserta }}</strong>) akan otomatis dicatat <strong>Hadir</strong>.
+            </p>
+
+            <div class="row g-3 mb-3">
+              <div class="col-md-6">
+                <label for="access_start_time" class="form-label small fw-semibold">Waktu Mulai <span class="text-danger">*</span></label>
+                <input type="datetime-local" class="form-control form-control-sm" id="access_start_time" name="start_time" value="{{ $defaultStart }}" required>
+              </div>
+              <div class="col-md-6">
+                <label for="access_end_time" class="form-label small fw-semibold">Waktu Selesai <span class="text-danger">*</span></label>
+                <input type="datetime-local" class="form-control form-control-sm" id="access_end_time" name="end_time" value="{{ $defaultEnd }}" required>
+              </div>
+              <div class="col-12">
+                <label for="access_event_types" class="form-label small fw-semibold">Event Types (pisahkan koma)</label>
+                <input type="text" class="form-control form-control-sm font-monospace" id="access_event_types" name="event_types" value="196890,196893,198914,200516">
+                <div class="form-text">
+                  <code>196890</code> Face &amp; Card &bull; <code>196893</code> Face &bull; <code>198914</code> Card &bull; <code>200516</code> Combined Auth
+                </div>
+              </div>
+            </div>
+
+            <div class="mb-3">
+              <div class="d-flex justify-content-between align-items-center mb-2">
+                <label class="form-label small fw-semibold mb-0">Pilih Door</label>
+                <div class="d-flex gap-2">
+                  <button type="button" class="btn btn-outline-secondary btn-xs py-0 px-2 small" id="btnSelectAllDoors">Pilih Semua</button>
+                  <button type="button" class="btn btn-outline-secondary btn-xs py-0 px-2 small" id="btnClearDoors">Hapus Pilihan</button>
+                </div>
+              </div>
+              <input type="text" class="form-control form-control-sm mb-2" id="doorSearchInput" placeholder="Cari nama atau kode door...">
+              <div id="doorListContainer" class="border rounded p-2 bg-light" style="max-height: 220px; overflow-y: auto;">
+                <div class="text-center text-muted small py-3" id="doorLoadingText">
+                  Klik tombol muat atau buka modal untuk mengambil daftar door dari Hikvision...
+                </div>
+              </div>
+            </div>
+
+            <div>
+              <label for="manual_door_codes" class="form-label small fw-semibold">Atau Masukkan Door Index Code Manual (Opsional)</label>
+              <input
+                type="text"
+                class="form-control form-control-sm font-monospace"
+                id="manual_door_codes"
+                name="manual_door_codes"
+                placeholder="Pisahkan dengan koma, contoh: 1395, 1360, 1353"
+              >
+            </div>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Batal</button>
+            <button type="submit" class="btn btn-info text-dark fw-semibold">
+              <i class="bi bi-cloud-download me-1"></i> Ambil &amp; Catat Hadir
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
 @endsection
 
 @push('scripts')
@@ -319,5 +422,83 @@
         document.getElementById('manual_keterangan').value = '';
       });
     });
+
+    // Load Hikvision doors when Access Record modal opens
+    (function () {
+      const modalEl = document.getElementById('accessRecordModal');
+      const container = document.getElementById('doorListContainer');
+      const searchInput = document.getElementById('doorSearchInput');
+      const doorsUrl = @json(route('hikvision.doors', [], false));
+      let doorsLoaded = false;
+
+      modalEl.addEventListener('show.bs.modal', async function () {
+        if (doorsLoaded) return;
+        container.innerHTML = '<div class="text-center text-muted small py-3"><span class="spinner-border spinner-border-sm me-1"></span> Memuat daftar door dari Hikvision...</div>';
+
+        try {
+          const response = await fetch(doorsUrl, { headers: { 'Accept': 'application/json' } });
+          const data = await response.json();
+
+          if (!response.ok || data.status !== 'ok') {
+            container.innerHTML = '<div class="text-danger small py-2">' + (data.message || 'Gagal memuat daftar door.') + ' Anda tetap dapat mengisi Door Index Code secara manual di bawah.</div>';
+            return;
+          }
+
+          if (!data.doors || data.doors.length === 0) {
+            container.innerHTML = '<div class="text-muted small py-2">Daftar door kosong. Isi Door Index Code secara manual di bawah.</div>';
+            return;
+          }
+
+          container.innerHTML = '';
+          data.doors.forEach(function (door) {
+            const wrapper = document.createElement('div');
+            wrapper.className = 'form-check door-item';
+            wrapper.dataset.searchText = (door.doorName + ' ' + door.doorIndexCode).toLowerCase();
+
+            const checkbox = document.createElement('input');
+            checkbox.type = 'checkbox';
+            checkbox.className = 'form-check-input door-checkbox';
+            checkbox.name = 'door_index_codes[]';
+            checkbox.value = door.doorIndexCode;
+            checkbox.id = 'door_' + door.doorIndexCode;
+
+            const label = document.createElement('label');
+            label.className = 'form-check-label small';
+            label.htmlFor = checkbox.id;
+            label.textContent = door.doorName + ' (' + door.doorIndexCode + ')';
+
+            wrapper.appendChild(checkbox);
+            wrapper.appendChild(label);
+            container.appendChild(wrapper);
+          });
+
+          doorsLoaded = true;
+        } catch (err) {
+          container.innerHTML = '<div class="text-danger small py-2">Tidak dapat terhubung ke server untuk memuat door. Isi Door Index Code secara manual di bawah.</div>';
+        }
+      });
+
+      searchInput.addEventListener('input', function () {
+        const q = searchInput.value.trim().toLowerCase();
+        container.querySelectorAll('.door-item').forEach(function (item) {
+          item.style.display = item.dataset.searchText.includes(q) ? '' : 'none';
+        });
+      });
+
+      document.getElementById('btnSelectAllDoors').addEventListener('click', function () {
+        container.querySelectorAll('.door-item').forEach(function (item) {
+          if (item.style.display !== 'none') {
+            const cb = item.querySelector('.door-checkbox');
+            if (cb) cb.checked = true;
+          }
+        });
+      });
+
+      document.getElementById('btnClearDoors').addEventListener('click', function () {
+        container.querySelectorAll('.door-checkbox').forEach(function (cb) {
+          cb.checked = false;
+        });
+      });
+    })();
   </script>
 @endpush
