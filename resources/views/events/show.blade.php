@@ -394,8 +394,9 @@
 
             <div class="mb-3">
               <div class="d-flex justify-content-between align-items-center mb-2">
-                <label class="form-label small fw-semibold mb-0">Pilih Door</label>
+                <label class="form-label small fw-semibold mb-0">Pilih Door <span class="text-muted fw-normal" id="doorCountBadge"></span></label>
                 <div class="d-flex gap-2">
+                  <button type="button" class="btn btn-outline-primary btn-xs py-0 px-2 small" id="btnRefreshDoors">Refresh</button>
                   <button type="button" class="btn btn-outline-secondary btn-xs py-0 px-2 small" id="btnSelectAllDoors">Pilih Semua</button>
                   <button type="button" class="btn btn-outline-secondary btn-xs py-0 px-2 small" id="btnClearDoors">Hapus Pilihan</button>
                 </div>
@@ -460,11 +461,13 @@
       const searchInput = document.getElementById('doorSearchInput');
       const doorsUrl = @json(route('hikvision.doors', [], false));
       const subscribedDoors = @json($event->subscribed_door_codes ?? []);
+      const doorCountBadge = document.getElementById('doorCountBadge');
       let doorsLoaded = false;
 
-      modalEl.addEventListener('show.bs.modal', async function () {
-        if (doorsLoaded) return;
+      async function loadDoors(force) {
+        if (doorsLoaded && !force) return;
         container.innerHTML = '<div class="text-center text-muted small py-3"><span class="spinner-border spinner-border-sm me-1"></span> Memuat daftar door dari Hikvision...</div>';
+        doorCountBadge.textContent = '';
 
         try {
           const response = await fetch(doorsUrl, { headers: { 'Accept': 'application/json' } });
@@ -481,6 +484,7 @@
           }
 
           container.innerHTML = '';
+          doorCountBadge.textContent = '(' + data.doors.length + ' door)';
           data.doors.forEach(function (door) {
             const wrapper = document.createElement('div');
             wrapper.className = 'form-check door-item';
@@ -510,6 +514,14 @@
         } catch (err) {
           container.innerHTML = '<div class="text-danger small py-2">Tidak dapat terhubung ke server untuk memuat door. Isi Door Index Code secara manual di bawah.</div>';
         }
+      }
+
+      modalEl.addEventListener('show.bs.modal', function () {
+        loadDoors(false);
+      });
+
+      document.getElementById('btnRefreshDoors').addEventListener('click', function () {
+        loadDoors(true);
       });
 
       searchInput.addEventListener('input', function () {

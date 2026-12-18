@@ -95,7 +95,7 @@ class HikvisionAccessRecordService
             try {
                 $doors = [];
                 $pageNo = 1;
-                $pageSize = 100;
+                $pageSize = 80;
 
                 do {
                     $res = $this->postApi($url, [
@@ -121,12 +121,13 @@ class HikvisionAccessRecordService
                     }
 
                     $total = (int) ($res['data']['total'] ?? count($doors));
+                    $totalPages = $total > 0 ? (int) ceil($total / $pageSize) : 1;
                     $pageNo++;
-                } while (count($doors) < $total && ! empty($list));
+                } while ($pageNo <= $totalPages && ! empty($list));
 
                 if (! empty($doors)) {
                     usort($doors, function ($a, $b) {
-                        return strcmp($a['doorName'], $b['doorName']);
+                        return strcasecmp($a['doorName'], $b['doorName']);
                     });
 
                     return $doors;
