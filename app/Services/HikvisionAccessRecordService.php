@@ -169,7 +169,7 @@ class HikvisionAccessRecordService
             $eventTypeList = [200516];
         }
 
-        $pageSize = 500;
+        $pageSize = 200;
         $totalRemoteAll = 0;
         $processedRecords = 0;
         $newlyAttended = 0;
