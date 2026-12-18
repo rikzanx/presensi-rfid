@@ -95,7 +95,7 @@ class HikvisionAccessRecordService
             try {
                 $doors = [];
                 $pageNo = 1;
-                $pageSize = 80;
+                $pageSize = 100;
 
                 do {
                     $res = $this->postApi($url, [
