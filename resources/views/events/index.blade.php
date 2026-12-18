@@ -55,9 +55,16 @@
         <div class="card h-100">
           <div class="card-body d-flex flex-column">
             <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
-              <span class="badge {{ $event->target_peserta === 'ALL' ? 'bg-primary' : ($event->target_peserta === 'TKO' ? 'bg-info text-dark' : ($event->target_peserta === 'EXTERNAL' ? 'bg-warning text-dark' : 'bg-secondary')) }}">
-                Target: {{ $event->target_peserta }}
-              </span>
+              <div class="d-flex flex-wrap gap-1">
+                <span class="badge {{ $event->target_peserta === 'ALL' ? 'bg-primary' : ($event->target_peserta === 'TKO' ? 'bg-info text-dark' : ($event->target_peserta === 'EXTERNAL' ? 'bg-warning text-dark' : 'bg-secondary')) }}">
+                  Target: {{ $event->target_peserta }}
+                </span>
+                @if ($event->auto_collect_enabled)
+                  <span class="badge bg-info text-dark">
+                    <i class="bi bi-arrow-repeat me-1"></i> Auto-Collect ({{ count($event->subscribed_door_codes ?? []) }} Door)
+                  </span>
+                @endif
+              </div>
               @if ($event->status === 'ongoing')
                 <span class="badge bg-success"><i class="bi bi-broadcast me-1"></i> Ongoing</span>
               @elseif ($event->status === 'draft')

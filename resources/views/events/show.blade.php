@@ -21,6 +21,10 @@
           <span class="badge bg-info text-dark">
             <i class="bi bi-arrow-repeat me-1"></i> Auto-Collect ON ({{ count($event->subscribed_door_codes ?? []) }} Door)
           </span>
+        @else
+          <span class="badge bg-light text-muted border">
+            Auto-Collect OFF
+          </span>
         @endif
       </div>
       <div class="text-muted small d-flex flex-wrap gap-3">
