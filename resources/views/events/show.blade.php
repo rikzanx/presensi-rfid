@@ -17,6 +17,11 @@
         @else
           <span class="badge bg-dark">Closed</span>
         @endif
+        @if ($event->auto_collect_enabled)
+          <span class="badge bg-info text-dark">
+            <i class="bi bi-arrow-repeat me-1"></i> Auto-Collect ON ({{ count($event->subscribed_door_codes ?? []) }} Door)
+          </span>
+        @endif
       </div>
       <div class="text-muted small d-flex flex-wrap gap-3">
         <span><i class="bi bi-calendar3 me-1"></i> {{ $event->tanggal->format('d M Y') }}</span>
@@ -360,9 +365,25 @@
               </div>
               <div class="col-12">
                 <label for="access_event_types" class="form-label small fw-semibold">Event Types (pisahkan koma)</label>
-                <input type="text" class="form-control form-control-sm font-monospace" id="access_event_types" name="event_types" value="196890,196893,198914,200516">
+                <input type="text" class="form-control form-control-sm font-monospace" id="access_event_types" name="event_types" value="{{ $event->access_event_types ?: '196890,196893,198914,200516' }}">
                 <div class="form-text">
                   <code>196890</code> Face &amp; Card &bull; <code>196893</code> Face &bull; <code>198914</code> Card &bull; <code>200516</code> Combined Auth
+                </div>
+              </div>
+              <div class="col-12">
+                <div class="form-check form-switch bg-light border rounded p-2 ps-5">
+                  <input
+                    class="form-check-input"
+                    type="checkbox"
+                    role="switch"
+                    id="auto_collect_enabled"
+                    name="auto_collect_enabled"
+                    value="1"
+                    {{ $event->auto_collect_enabled ? 'checked' : '' }}
+                  >
+                  <label class="form-check-label small fw-semibold" for="auto_collect_enabled">
+                    Aktifkan Auto-Collect (Subscribe Door tiap 1 menit selama event Ongoing)
+                  </label>
                 </div>
               </div>
             </div>
@@ -394,11 +415,16 @@
               >
             </div>
           </div>
-          <div class="modal-footer">
-            <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Batal</button>
-            <button type="submit" class="btn btn-info text-dark fw-semibold">
-              <i class="bi bi-cloud-download me-1"></i> Ambil &amp; Catat Hadir
+          <div class="modal-footer justify-content-between">
+            <button type="submit" formaction="{{ route('events.auto-collect.save', $event) }}" class="btn btn-primary">
+              <i class="bi bi-arrow-repeat me-1"></i> Simpan Auto-Collect
             </button>
+            <div class="d-flex gap-2">
+              <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Batal</button>
+              <button type="submit" class="btn btn-info text-dark fw-semibold">
+                <i class="bi bi-cloud-download me-1"></i> Ambil Sekarang
+              </button>
+            </div>
           </div>
         </form>
       </div>
@@ -429,6 +455,7 @@
       const container = document.getElementById('doorListContainer');
       const searchInput = document.getElementById('doorSearchInput');
       const doorsUrl = @json(route('hikvision.doors', [], false));
+      const subscribedDoors = @json($event->subscribed_door_codes ?? []);
       let doorsLoaded = false;
 
       modalEl.addEventListener('show.bs.modal', async function () {
@@ -461,6 +488,9 @@
             checkbox.name = 'door_index_codes[]';
             checkbox.value = door.doorIndexCode;
             checkbox.id = 'door_' + door.doorIndexCode;
+            if (subscribedDoors.includes(String(door.doorIndexCode))) {
+              checkbox.checked = true;
+            }
 
             const label = document.createElement('label');
             label.className = 'form-check-label small';

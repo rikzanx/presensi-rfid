@@ -44,6 +44,23 @@ services:
       - proxy-network
     command: php artisan queue:work --verbose --tries=3 --timeout=300
 
+  presensi_scheduler:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: presensi_scheduler
+    restart: always
+    working_dir: /var/www/html
+    environment:
+      - TZ=Asia/Jakarta
+    volumes:
+      - .:/var/www/html
+    depends_on:
+      - presensi_app
+    networks:
+      - proxy-network
+    command: php artisan schedule:work
+
 networks:
   proxy-network:
     external: true

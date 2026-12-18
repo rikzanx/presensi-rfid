@@ -30,6 +30,10 @@ class Event extends Model
         'waktu_selesai',
         'target_peserta',
         'status',
+        'auto_collect_enabled',
+        'subscribed_door_codes',
+        'access_event_types',
+        'last_auto_collect_at',
     ];
 
     /**
@@ -39,6 +43,9 @@ class Event extends Model
      */
     protected $casts = [
         'tanggal' => 'date',
+        'auto_collect_enabled' => 'boolean',
+        'subscribed_door_codes' => 'array',
+        'last_auto_collect_at' => 'datetime',
     ];
 
     /**

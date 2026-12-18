@@ -41,6 +41,7 @@ Route::middleware('auth')->group(function () {
     Route::resource('events', EventController::class);
     Route::get('/events/{event}/export-excel', [EventController::class, 'exportExcel'])->name('events.export-excel');
     Route::post('/events/{event}/sync-access-records', [EventController::class, 'syncAccessRecords'])->name('events.sync-access-records');
+    Route::post('/events/{event}/auto-collect', [EventController::class, 'saveAutoCollect'])->name('events.auto-collect.save');
     Route::post('/events/{event}/manual-attendance', [EventController::class, 'manualAttendance'])->name('events.manual-attendance');
 
     // Live Tap Kiosk Mode (USB Keyboard Wedge)

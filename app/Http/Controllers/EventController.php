@@ -461,4 +461,56 @@ class EventController extends Controller
             ->route('events.show', $event)
             ->with('success', 'Pengambilan Access Record Hikvision telah dijadwalkan di balik layar (queue database).');
     }
+
+    /**
+     * Save subscribed doors & auto-collect settings for an event.
+     *
+     * @param  \Illuminate\Http\Request  $request
+     * @param  \App\Models\Event  $event
+     * @return \Illuminate\Http\RedirectResponse
+     */
+    public function saveAutoCollect(Request $request, Event $event)
+    {
+        $validated = $request->validate([
+            'auto_collect_enabled' => ['nullable', 'boolean'],
+            'door_index_codes' => ['nullable', 'array'],
+            'door_index_codes.*' => ['string', 'max:64'],
+            'manual_door_codes' => ['nullable', 'string'],
+            'event_types' => ['nullable', 'string', 'max:255'],
+        ]);
+
+        $doors = $validated['door_index_codes'] ?? [];
+        if (! empty($validated['manual_door_codes'])) {
+            $manual = preg_split('/[\s,;]+/', trim($validated['manual_door_codes']), -1, PREG_SPLIT_NO_EMPTY);
+            $doors = array_merge($doors, $manual ?: []);
+        }
+        $doors = array_values(array_unique(array_filter(array_map('trim', $doors))));
+
+        $enabled = $request->boolean('auto_collect_enabled');
+
+        if ($enabled && empty($doors)) {
+            return redirect()
+                ->route('events.show', $event)
+                ->with('error', 'Pilih minimal satu Door untuk mengaktifkan Auto-Collect.');
+        }
+
+        $eventTypes = ! empty(trim((string) ($validated['event_types'] ?? '')))
+            ? preg_replace('/\s+/', '', trim((string) $validated['event_types']))
+            : '196890,196893,198914,200516';
+
+        $event->update([
+            'auto_collect_enabled' => $enabled,
+            'subscribed_door_codes' => $doors,
+            'access_event_types' => $eventTypes,
+            'last_auto_collect_at' => $enabled ? null : $event->last_auto_collect_at,
+        ]);
+
+        $msg = $enabled
+            ? 'Auto-Collect diaktifkan untuk ' . count($doors) . ' door (berjalan tiap 1 menit saat event Ongoing).'
+            : 'Auto-Collect dinonaktifkan.';
+
+        return redirect()
+            ->route('events.show', $event)
+            ->with('success', $msg);
+    }
 }
